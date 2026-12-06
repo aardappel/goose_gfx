@@ -137,10 +137,43 @@ static void gfx_staging_done(SDL_GPUTransferBuffer *tb) {
     if (tb != gfx_staging) SDL_ReleaseGPUTransferBuffer(gfx.dev, tb);
 }
 
+/* The zeros a new buffer holds past its data are copied from a zeroed
+   buffer on the GPU, as many times as it takes, made on first use and kept
+   for the device's life. A buffer of a gigabyte then costs a gigabyte of
+   copies within GPU memory, where one upload of it would map and clear a
+   gigabyte of host memory first and then cross the bus. */
+#define GFX_ZEROS_SIZE (4u << 20)
+static SDL_GPUBuffer *gfx_zeros;
+
+static bool gfx_upload_buffer(SDL_GPUBuffer *buf, uint32_t offset, const void *data,
+                              uint32_t len, uint32_t zeros, bool fresh, bool cycle,
+                              const char *what);
+
+static bool gfx_have_zeros(void) {
+    if (gfx_zeros) return true;
+    SDL_GPUBufferCreateInfo ci;
+    SDL_zero(ci);
+    ci.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ;
+    ci.size = GFX_ZEROS_SIZE;
+    SDL_GPUBuffer *zeros = SDL_CreateGPUBuffer(gfx.dev, &ci);
+    if (!zeros) return gfx_sdl_fail("creating a buffer");
+    uint8_t *none = (uint8_t *)calloc(1, GFX_ZEROS_SIZE);
+    bool ok = gfx_upload_buffer(zeros, 0, none, GFX_ZEROS_SIZE, 0, true, false, "buffer");
+    free(none);
+    if (!ok) {
+        SDL_ReleaseGPUBuffer(gfx.dev, zeros);
+        return false;
+    }
+    gfx_zeros = zeros;
+    return true;
+}
+
 void gfx_staging_close(void) {
     if (gfx_staging && gfx.dev) SDL_ReleaseGPUTransferBuffer(gfx.dev, gfx_staging);
+    if (gfx_zeros && gfx.dev) SDL_ReleaseGPUBuffer(gfx.dev, gfx_zeros);
     gfx_staging = NULL;
     gfx_staging_used = 0;
+    gfx_zeros = NULL;
 }
 
 /* Where a copy is recorded. A new resource's first contents go through a
@@ -169,31 +202,48 @@ static bool gfx_copy_done(SDL_GPUCommandBuffer *cb, bool fresh) {
 
 /* Writes `len` bytes of `data` and then `zeros` zero bytes into `buf` at
    `offset`. `cycle` lets SDL give the buffer fresh memory when a draw still
-   pending uses the old, for a rewrite of the whole buffer only. */
+   pending uses the old, for a rewrite of the whole buffer by `data` only. */
 static bool gfx_upload_buffer(SDL_GPUBuffer *buf, uint32_t offset, const void *data,
                               uint32_t len, uint32_t zeros, bool fresh, bool cycle,
                               const char *what) {
-    uint32_t total = len + zeros;
-    if (!total) return true;
+    if (!len && !zeros) return true;
+    /* Metal on macOS copies buffers in whole 4-byte words, so the zeros up
+       to the first word boundary go with the data. */
+    uint32_t pad = (4 - (offset + len) % 4) % 4;
+    if (pad > zeros) pad = zeros;
+    uint32_t head = len + pad;
+    zeros -= pad;
+    if (zeros && !gfx_have_zeros()) return false;
     SDL_GPUCommandBuffer *cb = gfx_copy_cmd(fresh, what);
     if (!cb) return false;
     SDL_GPUTransferBuffer *tb = NULL;
-    uint32_t at;
-    uint8_t *p = gfx_staging_map(total, 16, &tb, &at);
-    if (!p) {
-        if (tb) gfx_staging_done(tb);
-        if (fresh) SDL_CancelGPUCommandBuffer(cb);
-        return false;
+    uint32_t at = 0;
+    if (head) {
+        uint8_t *p = gfx_staging_map(head, 16, &tb, &at);
+        if (!p) {
+            if (tb) gfx_staging_done(tb);
+            if (fresh) SDL_CancelGPUCommandBuffer(cb);
+            return false;
+        }
+        if (len) memcpy(p, data, len);
+        memset(p + len, 0, pad);
+        SDL_UnmapGPUTransferBuffer(gfx.dev, tb);
     }
-    if (len) memcpy(p, data, len);
-    if (zeros) memset(p + len, 0, zeros);
-    SDL_UnmapGPUTransferBuffer(gfx.dev, tb);
     SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
-    SDL_GPUTransferBufferLocation src = { tb, at };
-    SDL_GPUBufferRegion dst = { buf, offset, total };
-    SDL_UploadToGPUBuffer(cp, &src, &dst, cycle);
+    if (head) {
+        SDL_GPUTransferBufferLocation src = { tb, at };
+        SDL_GPUBufferRegion dst = { buf, offset, head };
+        SDL_UploadToGPUBuffer(cp, &src, &dst, cycle);
+        gfx_staging_done(tb);
+    }
+    for (uint32_t done = 0; done < zeros;) {
+        uint32_t n = zeros - done < GFX_ZEROS_SIZE ? zeros - done : GFX_ZEROS_SIZE;
+        SDL_GPUBufferLocation src = { gfx_zeros, 0 };
+        SDL_GPUBufferLocation dst = { buf, offset + head + done };
+        SDL_CopyGPUBufferToBuffer(cp, &src, &dst, n, false);
+        done += n;
+    }
     SDL_EndGPUCopyPass(cp);
-    gfx_staging_done(tb);
     return gfx_copy_done(cb, fresh);
 }
 

@@ -272,6 +272,17 @@ fields in the same order, and the same constant values.
   it, checked at each `frame()`, since SDL may hand a released fence out
   again. Collected download buffers are kept, up to 4, for the next read
   backs: a program reading counters back every frame makes no new one.
+* **A new buffer's zeros are copied on the GPU.** What a buffer holds past
+  its data is copied from a 4 MB buffer of zeros in GPU memory, made on the
+  first use and kept for the device's life, as many times as it takes; the
+  zeros up to the first 4-byte boundary go with the data, as Metal on macOS
+  copies buffers in whole words. Uploading the zeros instead mapped and
+  cleared that much host memory and sent it over the bus: making a 512 MB
+  buffer took 146 ms on Direct3D 12 and 49 ms on Vulkan until the GPU had
+  it, and takes 18 ms on both, nearly all of it the allocation itself
+  (RTX 3080). Direct3D 12 hands out zeroed memory anyway; SDL's Vulkan
+  backend reuses its own, so a new buffer there may sit where a released
+  one was.
 * **Small uploads share one buffer.** Creating and releasing a transfer buffer
   costs a tenth of a millisecond or more each time on Direct3D 12, so uploads
   up to 4 MB are packed one after another into a 4 MB buffer kept for the
