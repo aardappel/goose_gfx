@@ -237,6 +237,14 @@ fields in the same order, and the same constant values.
   packed one after another as a Goose struct lays out its fields, per vertex
   from buffer 0, from `instance_location` on per instance from buffer 1.
   `PipelineDesc.formats` overrides a location's format, for bytes as colors.
+* **Indirect draws and dispatches** read their arguments from a
+  `BUFFER_INDIRECT` buffer, which a compute shader fills when it is also
+  `BUFFER_COMPUTE_WRITE`, so work sized on the GPU needs no read back to
+  size it. SDL_GPU orders a pass after the writes of the passes before it,
+  never after its own, so `dispatch_indirect` from a buffer its own compute
+  pass writes is a misuse. SDL_GPU has no draw count read from a buffer (as
+  `vkCmdDrawIndirectCount` has), so the count of `draw_indirect` comes from
+  the program: a list of a fixed length, with records of 0 instances unused.
 * **Copies are in program order.** A new resource's first contents go through
   a command buffer of their own; any other upload, readback or mip generation
   is recorded in the frame's command buffer, and so happens between passes. A
@@ -369,8 +377,7 @@ screenshots from TinyCC and clang are identical.
   function's slice parameter produces invalid C at `-O1`/`-O2` (bind it to a
   local first); and a struct field's default cannot name a global constant
   (the gfx descriptions spell their defaults as numbers).
-* **API**: indirect draws,
-  stencil, blend constants, debug labels, a `Region` for readback of depth
+* **API**: stencil, blend constants, debug labels, a `Region` for readback of depth
   textures (SDL_GPU cannot download one directly), checking uniform block
   member offsets rather than size alone, and readback forms that return a
   fresh array of an explicit element type (`read_buffer<f32>(b, n)`) beside

@@ -215,11 +215,14 @@ typedef struct {
     X(void, gs_gfx_scissor, (int64_t x, int64_t y, int64_t w, int64_t h)) \
     X(void, gs_gfx_draw, (int64_t vertices, int64_t instances, int64_t first_vertex, int64_t first_instance)) \
     X(void, gs_gfx_draw_indexed, (int64_t indices, int64_t instances, int64_t first_index, int64_t vertex_offset, int64_t first_instance)) \
+    X(void, gs_gfx_draw_indirect, (gs_gfx_buffer b, int64_t offset, int64_t draws)) \
+    X(void, gs_gfx_draw_indexed_indirect, (gs_gfx_buffer b, int64_t offset, int64_t draws)) \
     /* Compute. */ \
     X(uint8_t, gs_gfx_begin_compute, (gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slice rw_textures)) \
     X(void, gs_gfx_end_compute, (void)) \
     X(void, gs_gfx_bind_compute_pipeline, (gs_gfx_compute_pipeline p)) \
-    X(void, gs_gfx_dispatch, (int64_t x, int64_t y, int64_t z))
+    X(void, gs_gfx_dispatch, (int64_t x, int64_t y, int64_t z)) \
+    X(void, gs_gfx_dispatch_indirect, (gs_gfx_buffer b, int64_t offset))
 
 #define GS_GFX_PROTO(ret, name, params) ret name params;
 GS_GFX_API(GS_GFX_PROTO)

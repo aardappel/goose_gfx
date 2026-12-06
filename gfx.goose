@@ -814,6 +814,18 @@ extern fn draw_indexed(indices: i64, instances: i64, first_index: i64,
 fn draw_indexed(indices: i64) { draw_indexed(indices, 1, 0, 0, 0) }
 fn draw_indexed_instanced(indices: i64, instances: i64) { draw_indexed(indices, instances, 0, 0, 0) }
 
+// What the indirect draws read, `draws` records one after another from a
+// BUFFER_INDIRECT buffer at `offset`, a multiple of 4: draw()'s and
+// draw_indexed()'s arguments. A compute shader fills them in an earlier pass
+// when the buffer is also BUFFER_COMPUTE_WRITE; there they are a uint[4] and
+// a uint[5] whose fourth is an int. A record of 0 vertices or instances
+// draws nothing, so a list of a fixed length can leave records unused.
+struct DrawCommand { vertices: u32, instances: u32, first_vertex: u32, first_instance: u32 }
+struct IndexedDrawCommand { indices: u32, instances: u32, first_index: u32, vertex_offset: i32,
+                            first_instance: u32 }
+extern fn draw_indirect(b: Buffer, offset: i64, draws: i64) = "gs_gfx_draw_indirect";
+extern fn draw_indexed_indirect(b: Buffer, offset: i64, draws: i64) = "gs_gfx_draw_indexed_indirect";
+
 // --- compute -------------------------------------------------------------------
 
 // A compute pass writing these buffers and textures: the shader's
@@ -828,6 +840,12 @@ extern fn end_compute() = "gs_gfx_end_compute";
 extern fn bind(p: ComputePipeline) = "gs_gfx_bind_compute_pipeline";
 // Runs x * y * z workgroups of the shader's local size.
 extern fn dispatch(x: i64, y: i64, z: i64) = "gs_gfx_dispatch";
+// dispatch() with its group counts read from a BUFFER_INDIRECT buffer at
+// `offset`, a multiple of 4: a uint[3] a compute shader wrote in an earlier
+// pass, each count at most 65535. Not this pass: it would read the counts
+// before its own writes are done.
+struct DispatchCommand { x: u32, y: u32, z: u32 }
+extern fn dispatch_indirect(b: Buffer, offset: i64) = "gs_gfx_dispatch_indirect";
 
 // --- matrices ------------------------------------------------------------------
 

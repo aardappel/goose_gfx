@@ -148,6 +148,7 @@ typedef struct {
     uint32_t vbufs_bound;
     bool index_bound;
     int compute_rw_textures, compute_rw_buffers;
+    uint32_t compute_rw_ids[8];         /* the compute pass's read-write buffers */
     /* Uniform slots pushed, by stage, in this command buffer. */
     uint32_t uniforms_pushed[GFX_STAGES];
 
