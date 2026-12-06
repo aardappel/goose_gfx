@@ -58,6 +58,22 @@ typedef struct {
     SDL_GPUSampler *smp;
 } gfx_sampler_slot;
 
+/* A fence the read backs of one submit share; released once none waits on
+   it and the GPU has passed it, as SDL may reuse a released fence. */
+typedef struct {
+    SDL_GPUFence *fence;
+    int refs;
+} gfx_fence;
+
+/* A read back collected later: copied into tb by the command buffer it was
+   recorded in, and done once that has run. */
+typedef struct {
+    SDL_GPUTransferBuffer *tb;
+    uint32_t size, cap;         /* bytes read back, and tb's size */
+    gfx_fence *fence;           /* while submitted and not known done */
+    bool done, failed;          /* the copy happened, or its submit or wait failed */
+} gfx_readback_slot;
+
 /* What a shader blob says about its stage (src/gfx/gfx_blob.h). */
 typedef struct {
     uint8_t stage;
@@ -203,7 +219,10 @@ typedef struct {
     char error[1024];
     int64_t misuse;
 
-    gfx_table buffers, textures, samplers, pipelines, computes;
+    gfx_table buffers, textures, samplers, pipelines, computes, readbacks;
+    /* Read backs recorded into cmd, which wait on the fence its submit gives. */
+    uint32_t *waiting;
+    int nwaiting, waiting_cap;
     gfx_shader **shaders;
     int nshaders, shaders_cap;
 
@@ -261,6 +280,14 @@ gfx_shader *gfx_get_shader(gs_gfx_bytes blob, int stage);
 /* The shader code for the device's format: SPIR-V words, MSL text or DXBC. */
 bool gfx_shader_code(gs_gfx_bytes blob, const gs_gfx_blob_header *h, void **code, size_t *size,
                      const char **entry);
+
+/* The read backs recorded into the command buffer just submitted: they wait
+   on `fence`, or with none the submit waited, and `ok` says whether it and
+   the wait succeeded. Takes the fence. */
+void gfx_readbacks_submitted(SDL_GPUFence *fence, bool ok);
+/* Releases the fences no read back waits on any more that the GPU has
+   passed, or all of them once it is idle. */
+void gfx_release_fences(bool idle);
 
 void gfx_release_resources(void);
 void gfx_release_pipelines(void);

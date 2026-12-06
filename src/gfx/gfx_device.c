@@ -162,6 +162,8 @@ static void gfx_init_tables(void) {
     gfx.pipelines.item_size = sizeof(gfx_pipeline_slot);
     gfx.computes.what = "compute pipeline";
     gfx.computes.item_size = sizeof(gfx_compute_slot);
+    gfx.readbacks.what = "read back";
+    gfx.readbacks.item_size = sizeof(gfx_readback_slot);
 }
 
 /* --- command buffers ------------------------------------------------------- */
@@ -180,7 +182,10 @@ bool gfx_submit(void) {
     if (!gfx.cmd) return true;
     SDL_GPUCommandBuffer *cb = gfx.cmd;
     gfx.cmd = NULL;
-    return SDL_SubmitGPUCommandBuffer(cb) || gfx_sdl_fail("submitting commands");
+    if (!gfx.nwaiting) return SDL_SubmitGPUCommandBuffer(cb) || gfx_sdl_fail("submitting commands");
+    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
+    gfx_readbacks_submitted(fence, fence != NULL);
+    return fence || gfx_sdl_fail("submitting commands");
 }
 
 bool gfx_finish(void) {
@@ -190,9 +195,13 @@ bool gfx_finish(void) {
     if (!cb) return false;
     gfx.cmd = NULL;
     SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
-    if (!fence) return gfx_sdl_fail("submitting commands");
+    if (!fence) {
+        gfx_readbacks_submitted(NULL, false);
+        return gfx_sdl_fail("submitting commands");
+    }
     bool ok = SDL_WaitForGPUFences(gfx.dev, true, &fence, 1);
     SDL_ReleaseGPUFence(gfx.dev, fence);
+    gfx_readbacks_submitted(NULL, ok);
     return ok || gfx_sdl_fail("waiting for the GPU");
 }
 
@@ -639,11 +648,13 @@ void gs_gfx_close(void) {
         SDL_WaitForGPUIdle(gfx.dev);
         gfx_release_pipelines();
         gfx_release_resources();
+        gfx_release_fences(true);
         gfx_staging_close();
         if (gfx.window) SDL_ReleaseWindowFromGPUDevice(gfx.dev, gfx.window);
         SDL_DestroyGPUDevice(gfx.dev);
     }
     free(gfx.events);
+    free(gfx.waiting);
     for (int i = 0; i < gfx.ninjected; i++) SDL_free(gfx.injected[i]);
     free(gfx.injected);
     SDL_free(gfx.clipboard);
@@ -984,7 +995,10 @@ uint8_t gs_gfx_frame(void) {
         else if (work) gfx.expose = GFX_PRESENT_TRIES;
         else if (gfx.expose > 0) gfx.expose--;
     }
-    if (gfx.dev) gfx_submit();
+    if (gfx.dev) {
+        gfx_submit();
+        gfx_release_fences(false);
+    }
     gfx.gpu_work = false;
     if (on_demand && gfx.window && gfx.frames > 0 && !shown && gfx.expose <= 0 && !gfx.quit) {
         bool pads = false;

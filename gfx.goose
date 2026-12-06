@@ -639,6 +639,39 @@ fn read_buffer<T>(b: Buffer, out: T[>..]&, count: i64) -> bool {
     ok
 }
 
+// --- read backs collected later ------------------------------------------------
+
+// A read back that waits for nothing: the copy is recorded between passes,
+// in order with the work around it, as read_buffer's is, and collected once
+// the GPU has done it, a frame or two later. A program reading results back
+// every frame then never holds the CPU until the GPU catches up.
+struct Readback { id: u32 }
+extern fn read_buffer_later(b: Buffer, offset: i64, size: i64) -> Readback = "gs_gfx_read_buffer_later";
+extern fn read_texture_later_region(t: Texture, region: const Region&) -> Readback = "gs_gfx_read_texture_later";
+fn read_texture_later(t: Texture, region: Region) -> Readback {
+    read_texture_later_region(t, region)
+}
+// Whether the GPU has done the copy, so collect() won't wait; never waits
+// itself. Work goes to the GPU at frame(), flush() and the read backs that
+// wait, so one made this frame is ready at the earliest after the next
+// frame(). Also true when the copy failed, which collect() then reports.
+extern fn readback_ready(r: Readback) -> bool = "gs_gfx_readback_ready";
+extern fn readback_size(r: Readback) -> i64 = "gs_gfx_readback_size";
+// The bytes read back into `out`, of readback_size(r), waiting for the GPU
+// if it hasn't got there yet, and releases r.
+extern fn collect_into(r: Readback, out: u8[:]) -> bool = "gs_gfx_collect";
+// Appends what r read back to `out`, as the elements of out's type, as
+// read_buffer<T> does, and releases r.
+fn collect<T>(r: Readback, out: T[>..]&) -> bool {
+    var raw: u8[>..] = [];
+    raw.resize(readback_size(r), 0);
+    let ok = collect_into(r, raw);
+    check();
+    append_as(raw, out);
+    ok
+}
+extern fn release(r: Readback) = "gs_gfx_release_readback";
+
 // --- textures and samplers -----------------------------------------------------
 
 // The extern fns taking a description by reference are wrapped by ones

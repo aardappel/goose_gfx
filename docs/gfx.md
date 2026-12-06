@@ -257,6 +257,16 @@ fields in the same order, and the same constant values.
   is recorded in the frame's command buffer, and so happens between passes. A
   rewrite of a whole buffer lets SDL cycle it rather than wait for a draw still
   using it. Readback submits and waits.
+* **A read back can be collected later.** `read_buffer_later` and
+  `read_texture_later` record the copy into a download buffer as
+  `read_buffer` does, but return a `Readback` instead of waiting. The read
+  backs recorded into a command buffer share the fence its submit acquires,
+  and `readback_ready` asks it without waiting; `collect` waits only for one
+  that isn't ready, submitting the frame's commands first if they still hold
+  it. A fence is released once no read back needs it and the GPU has passed
+  it, checked at each `frame()`, since SDL may hand a released fence out
+  again. Collected download buffers are kept, up to 4, for the next read
+  backs: a program reading counters back every frame makes no new one.
 * **Small uploads share one buffer.** Creating and releasing a transfer buffer
   costs a tenth of a millisecond or more each time on Direct3D 12, so uploads
   up to 4 MB are packed one after another into a 4 MB buffer kept for the

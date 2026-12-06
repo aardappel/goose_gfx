@@ -40,6 +40,7 @@ typedef struct { uint32_t id; } gs_gfx_texture;
 typedef struct { uint32_t id; } gs_gfx_sampler;
 typedef struct { uint32_t id; } gs_gfx_pipeline;
 typedef struct { uint32_t id; } gs_gfx_compute_pipeline;
+typedef struct { uint32_t id; } gs_gfx_readback;
 
 /* One input event of a frame, in the order they came: the fields a kind has
    are the ones that mean something for it. */
@@ -192,6 +193,13 @@ typedef struct {
     X(uint8_t, gs_gfx_read_buffer, (gs_gfx_buffer b, int64_t offset, gs_gfx_bytes out)) \
     X(int64_t, gs_gfx_buffer_size, (gs_gfx_buffer b)) \
     X(void, gs_gfx_release_buffer, (gs_gfx_buffer b)) \
+    /* Read backs collected later. */ \
+    X(gs_gfx_readback, gs_gfx_read_buffer_later, (gs_gfx_buffer b, int64_t offset, int64_t size)) \
+    X(gs_gfx_readback, gs_gfx_read_texture_later, (gs_gfx_texture t, const gs_gfx_region *region)) \
+    X(uint8_t, gs_gfx_readback_ready, (gs_gfx_readback r)) \
+    X(int64_t, gs_gfx_readback_size, (gs_gfx_readback r)) \
+    X(uint8_t, gs_gfx_collect, (gs_gfx_readback r, gs_gfx_bytes out)) \
+    X(void, gs_gfx_release_readback, (gs_gfx_readback r)) \
     /* Textures and samplers. */ \
     X(gs_gfx_texture, gs_gfx_create_texture, (const gs_gfx_texture_desc *desc)) \
     X(gs_gfx_texture, gs_gfx_load_texture, (gs_gfx_bytes path, int64_t flags)) \
