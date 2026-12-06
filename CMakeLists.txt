@@ -64,6 +64,43 @@ set(SDL_OPENGL OFF CACHE BOOL "" FORCE)
 set(SDL_OPENGLES OFF CACHE BOOL "" FORCE)
 add_subdirectory("${GOOSE_GFX_SDL}" SDL EXCLUDE_FROM_ALL)
 
+# SDL_GPU's Metal backend views the mip and layer a compute pass writes with
+# the texture's own type, which Metal refuses for one face of a cube (a cube
+# view needs a multiple of 6 slices) and which hands a 2D array view to a
+# shader's texture2d. Its Vulkan backend views one layer as 2D, and a 3D
+# texture as 3D; SDL_gpu_metal.m is compiled from a copy that does the same.
+get_target_property(gfx_sdl_sources SDL3-static SOURCES)
+set(gfx_metal_src ${gfx_sdl_sources})
+list(FILTER gfx_metal_src INCLUDE REGEX "/src/gpu/metal/SDL_gpu_metal\\.m$")
+if(gfx_metal_src)
+    file(READ "${gfx_metal_src}" gfx_metal)
+    set(gfx_view_type "textureType:SDLToMetal_TextureType(textureContainer->header.info.type, false)")
+    string(FIND "${gfx_metal}" "${gfx_view_type}" gfx_at)
+    if(gfx_at EQUAL -1)
+        message(FATAL_ERROR "gfx: ${gfx_metal_src} no longer views a compute pass's "
+                            "storage textures as CMakeLists.txt expects: if SDL views one "
+                            "layer as 2D now, drop the copy made here")
+    endif()
+    string(REPLACE "${gfx_view_type}"
+           "textureType:(textureContainer->header.info.type == SDL_GPU_TEXTURETYPE_3D ? MTLTextureType3D : MTLTextureType2D)"
+           gfx_metal "${gfx_metal}")
+    set(gfx_metal_copy "${CMAKE_CURRENT_BINARY_DIR}/sdl_metal/SDL_gpu_metal.m")
+    set(gfx_old "")
+    if(EXISTS "${gfx_metal_copy}")
+        file(READ "${gfx_metal_copy}" gfx_old)
+    endif()
+    if(NOT gfx_old STREQUAL gfx_metal)
+        file(WRITE "${gfx_metal_copy}" "${gfx_metal}")
+    endif()
+    list(REMOVE_ITEM gfx_sdl_sources "${gfx_metal_src}")
+    list(APPEND gfx_sdl_sources "${gfx_metal_copy}")
+    set_property(TARGET SDL3-static PROPERTY SOURCES ${gfx_sdl_sources})
+    # The copy's "../SDL_sysgpu.h" and "Metal_Blit.h", from where the original is.
+    get_filename_component(gfx_metal_dir "${gfx_metal_src}" DIRECTORY)
+    target_include_directories(SDL3-static PRIVATE "${gfx_metal_dir}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gfx_metal_src}")
+endif()
+
 # --- the gfx layer -----------------------------------------------------------
 add_library(goose_gfx STATIC
     src/gfx/gfx_api.h
