@@ -60,6 +60,14 @@ typedef struct { gs_gfx_buffer *data; int64_t len; } gs_gfx_buffer_slice;
 typedef struct { gs_gfx_event *data; int64_t len; } gs_gfx_event_slice;
 typedef struct { gs_gfx_texture *data; int64_t len; } gs_gfx_texture_slice;
 
+/* One mip of one layer of a texture, written by a compute pass; of a 3D
+   texture, all of its depth at that mip. */
+typedef struct {
+    gs_gfx_texture texture;
+    int32_t mip, layer;
+} gs_gfx_texture_view;
+typedef struct { gs_gfx_texture_view *data; int64_t len; } gs_gfx_texture_view_slice;
+
 typedef struct { int32_t x, y; } gs_gfx_int2;
 typedef struct { float x, y; } gs_gfx_float2;
 typedef struct { float x, y, z, w; } gs_gfx_float4;
@@ -219,6 +227,7 @@ typedef struct {
     X(void, gs_gfx_draw_indexed_indirect, (gs_gfx_buffer b, int64_t offset, int64_t draws)) \
     /* Compute. */ \
     X(uint8_t, gs_gfx_begin_compute, (gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slice rw_textures)) \
+    X(uint8_t, gs_gfx_begin_compute_views, (gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_view_slice rw_textures)) \
     X(void, gs_gfx_end_compute, (void)) \
     X(void, gs_gfx_bind_compute_pipeline, (gs_gfx_compute_pipeline p)) \
     X(void, gs_gfx_dispatch, (int64_t x, int64_t y, int64_t z)) \

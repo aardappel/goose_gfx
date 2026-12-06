@@ -245,6 +245,13 @@ fields in the same order, and the same constant values.
   pass writes is a misuse. SDL_GPU has no draw count read from a buffer (as
   `vkCmdDrawIndirectCount` has), so the count of `draw_indirect` comes from
   the program: a list of a fixed length, with records of 0 instances unused.
+* **A compute pass writes one mip of one layer** of each read-write texture,
+  as SDL_GPU binds them: a `TextureView` names it, and a plain `Texture` is
+  mip 0 of layer 0. A cube face or an array layer is an `image2D` to the
+  shader. A 3D texture is written whole at a mip, since SDL_GPU views all
+  of its depth there, so its view's layer is 0. SDL_GPU's rule on reading in
+  the same pass stands: only a `COMPUTE_READ_WRITE` texture is read where it
+  is written.
 * **Copies are in program order.** A new resource's first contents go through
   a command buffer of their own; any other upload, readback or mip generation
   is recorded in the frame's command buffer, and so happens between passes. A

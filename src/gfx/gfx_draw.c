@@ -430,7 +430,8 @@ void gs_gfx_draw_indexed_indirect(gs_gfx_buffer b, int64_t offset, int64_t draws
 
 /* --- compute ----------------------------------------------------------------- */
 
-uint8_t gs_gfx_begin_compute(gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slice rw_textures) {
+static uint8_t gfx_begin_compute(gs_gfx_buffer_slice rw_buffers,
+                                 gs_gfx_texture_view_slice rw_textures) {
     if (!gfx_need_device("begin_compute")) return 0;
     if (gfx.pass || gfx.cpass)
         return gfx_misuse("begin_compute inside a %s pass: end it first",
@@ -450,14 +451,25 @@ uint8_t gs_gfx_begin_compute(gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slic
         gfx.compute_rw_ids[i] = rw_buffers.data[i].id;
     }
     for (int64_t i = 0; i < rw_textures.len; i++) {
-        gfx_texture_slot *s = gfx_texture_slot_of(rw_textures.data[i]);
+        const gs_gfx_texture_view *v = &rw_textures.data[i];
+        gfx_texture_slot *s = gfx_texture_slot_of(v->texture);
         if (!s) return 0;
         if (!(s->usage & (SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE |
                           SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)))
             return gfx_misuse("begin_compute: read-write texture %lld was not created "
                               "COMPUTE_WRITE or COMPUTE_READ_WRITE", (long long)i);
+        /* A 3D texture is written whole at a mip: SDL_GPU views all of its
+           depth, so its layers are not a texture's layers. */
+        int32_t layers = s->desc.kind == GS_GFX_TEXTURE_CUBE ? 6
+                       : s->desc.kind == GS_GFX_TEXTURE_2D_ARRAY ? s->desc.depth : 1;
+        if (v->mip < 0 || v->mip >= s->desc.mips || v->layer < 0 || v->layer >= layers)
+            return gfx_misuse("begin_compute: read-write texture %lld has no mip %d, layer %d "
+                              "(%d mip(s), %d layer(s))", (long long)i, v->mip, v->layer,
+                              s->desc.mips, layers);
         SDL_zero(tb[i]);
         tb[i].texture = s->tex;
+        tb[i].mip_level = (Uint32)v->mip;
+        tb[i].layer = (Uint32)v->layer;
     }
     SDL_GPUCommandBuffer *cb = gfx_cmd();
     if (!cb) return 0;
@@ -470,6 +482,23 @@ uint8_t gs_gfx_begin_compute(gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slic
     gfx.samplers_bound[GS_GFX_COMPUTE] = gfx.textures_bound[GS_GFX_COMPUTE] = 0;
     gfx.buffers_bound[GS_GFX_COMPUTE] = 0;
     return 1;
+}
+
+uint8_t gs_gfx_begin_compute(gs_gfx_buffer_slice rw_buffers, gs_gfx_texture_slice rw_textures) {
+    gs_gfx_texture_view views[8];
+    gs_gfx_texture_view_slice vs = { views, rw_textures.len };
+    if (rw_textures.len > 8)
+        return gfx_misuse("begin_compute: at most 8 read-write buffers and 8 textures");
+    for (int64_t i = 0; i < rw_textures.len; i++) {
+        views[i].texture = rw_textures.data[i];
+        views[i].mip = views[i].layer = 0;
+    }
+    return gfx_begin_compute(rw_buffers, vs);
+}
+
+uint8_t gs_gfx_begin_compute_views(gs_gfx_buffer_slice rw_buffers,
+                                   gs_gfx_texture_view_slice rw_textures) {
+    return gfx_begin_compute(rw_buffers, rw_textures);
 }
 
 void gs_gfx_end_compute(void) {

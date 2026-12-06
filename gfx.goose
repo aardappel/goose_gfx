@@ -829,12 +829,22 @@ extern fn draw_indexed_indirect(b: Buffer, offset: i64, draws: i64) = "gs_gfx_dr
 // --- compute -------------------------------------------------------------------
 
 // A compute pass writing these buffers and textures: the shader's
-// read-write storage resources, in binding order.
+// read-write storage resources, in binding order. A texture is written at
+// mip 0 of layer 0; a TextureView names another mip or layer.
 extern fn begin_compute(rw_buffers: const Buffer[:],
                         rw_textures: const Texture[:]) -> bool = "gs_gfx_begin_compute";
 fn begin_compute(rw_buffers: const Buffer[:]) -> bool {
     let none: Texture[>..] = [];
     begin_compute(rw_buffers, none)
+}
+// One mip of one layer of a texture for a compute pass to write, which the
+// shader sees as an image2D: an array layer, or a cube face (+x, -x, +y, -y,
+// +z, -z). A 3D texture is written whole at a mip, its layer 0.
+struct TextureView { texture: Texture, mip: i32 = 0, layer: i32 = 0 }
+extern fn begin_compute_views(rw_buffers: const Buffer[:],
+                              rw_textures: const TextureView[:]) -> bool = "gs_gfx_begin_compute_views";
+fn begin_compute(rw_buffers: const Buffer[:], rw_textures: const TextureView[:]) -> bool {
+    begin_compute_views(rw_buffers, rw_textures)
 }
 extern fn end_compute() = "gs_gfx_end_compute";
 extern fn bind(p: ComputePipeline) = "gs_gfx_bind_compute_pipeline";
