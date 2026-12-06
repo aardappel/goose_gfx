@@ -260,6 +260,14 @@ fields in the same order, and the same constant values.
 * **Shaders**: the device takes SPIR-V where it can, else DXBC, else MSL. DXBC
   is the blob's HLSL compiled at load time by `d3dcompiler_47.dll`, which ships
   with Windows 10 and 11, loaded by name. Each SDL shader is made once per blob.
+* **The backend** is SDL's choice unless an open flag names one: `VULKAN`,
+  `D3D12` or `METAL` passes SDL's name for it to the device's creation, and
+  an `open` that can't make a device there fails, saying which it asked
+  for, rather than falling back to another. SDL reads `SDL_GPU_DRIVER` before
+  the name it is given, so the environment still overrides a program's
+  choice. On Windows SDL's own choice is Direct3D 12, whose shaders are HLSL
+  compiled by FXC each time a pipeline is made; `VULKAN` takes the SPIR-V the
+  compiler made already.
 * **Debug mode** (SDL's validation, and the platform's validation layers where
   installed) is on in a debug build of the layer, with the `DEBUG` open flag,
   or `GOOSE_GFX_DEBUG=1`.
@@ -297,7 +305,7 @@ on each platform.
   vertex pulling, blending, MSAA resolve; 2D, 3D, cube and array textures,
   regions, mips, float texels, rendering into a cube face), compute (storage
   buffers, a storage texture, atomics, a compute shader sampling a texture),
-  frames and injected input, input events in order with key names and the
+  choosing the backend, frames and injected input, input events in order with key names and the
   headless clipboard, and one runtime misuse aborting as designed. They
   draw only on pixel boundaries, so their output is exact on every backend.
   They build and run AOT and JIT where the compiler has the layer, and a

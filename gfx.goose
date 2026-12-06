@@ -61,6 +61,13 @@ let WAIT_WHEN_IDLE: i32 = 256;
 // A window, input, events and time, and no GPU device: another renderer draws
 // into native_window() and tells presented() what it showed each frame.
 let WINDOW_ONLY: i32 = 64;
+// The GPU backend to make the device on, at most one of them; open() fails
+// if that backend can't make one. Without one SDL picks: Direct3D 12 on
+// Windows, Metal on Apple's systems, Vulkan elsewhere. SDL_GPU_DRIVER in the
+// environment ("vulkan", "direct3d12" or "metal") overrides either.
+let VULKAN: i32 = 512;
+let D3D12: i32 = 1024;
+let METAL: i32 = 2048;
 // native_kind() on Linux: what native_window() and native_display() are.
 let NATIVE_WAYLAND: i32 = 1;
 let NATIVE_X11: i32 = 2;

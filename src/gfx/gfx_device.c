@@ -486,6 +486,10 @@ static bool gfx_start(bool windowed, gs_gfx_bytes title, int64_t width, int64_t 
     if (headless && SDL_atoi(headless)) windowed = false;
     if (width < 1 || height < 1 || width > 16384 || height > 16384)
         return gfx_misuse("a screen of %lld x %lld pixels", (long long)width, (long long)height);
+    int64_t backend = flags & (GS_GFX_VULKAN | GS_GFX_D3D12 | GS_GFX_METAL);
+    if (backend & (backend - 1)) return gfx_misuse("open: at most one of VULKAN, D3D12 and METAL");
+    if (backend && (flags & GS_GFX_WINDOW_ONLY))
+        return gfx_misuse("open: WINDOW_ONLY makes no device, so it takes no VULKAN, D3D12 or METAL");
     gfx.error[0] = 0;
     gfx.flags = flags;
     gfx_init_tables();
@@ -544,6 +548,12 @@ static bool gfx_start(bool windowed, gs_gfx_bytes title, int64_t width, int64_t 
                            (formats & SDL_GPU_SHADERFORMAT_DXBC) != 0);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    /* SDL's own names. SDL_GPU_DRIVER in the environment still wins over
+       this, as SDL reads its hint first. */
+    const char *name = backend == GS_GFX_VULKAN ? "vulkan"
+                     : backend == GS_GFX_D3D12 ? "direct3d12"
+                     : backend == GS_GFX_METAL ? "metal" : NULL;
+    if (name) SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, name);
     gfx.dev = SDL_CreateGPUDeviceWithProperties(props);
     if (!gfx.dev) {
         SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
@@ -551,7 +561,7 @@ static bool gfx_start(bool windowed, gs_gfx_bytes title, int64_t width, int64_t 
     }
     SDL_DestroyProperties(props);
     if (!gfx.dev) {
-        gfx_fail("no GPU device: %s", SDL_GetError());
+        gfx_fail("no GPU device%s%s: %s", name ? " on " : "", name ? name : "", SDL_GetError());
         gs_gfx_close();
         return false;
     }
