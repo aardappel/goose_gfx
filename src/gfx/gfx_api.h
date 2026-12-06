@@ -200,6 +200,7 @@ typedef struct {
     X(int64_t, gs_gfx_readback_size, (gs_gfx_readback r)) \
     X(uint8_t, gs_gfx_collect, (gs_gfx_readback r, gs_gfx_bytes out)) \
     X(void, gs_gfx_release_readback, (gs_gfx_readback r)) \
+    X(uint8_t, gs_gfx_copy_buffer, (gs_gfx_buffer src, int64_t src_offset, gs_gfx_buffer dst, int64_t dst_offset, int64_t size)) \
     /* Textures and samplers. */ \
     X(gs_gfx_texture, gs_gfx_create_texture, (const gs_gfx_texture_desc *desc)) \
     X(gs_gfx_texture, gs_gfx_load_texture, (gs_gfx_bytes path, int64_t flags)) \
@@ -209,6 +210,7 @@ typedef struct {
     X(void, gs_gfx_generate_mips, (gs_gfx_texture t)) \
     X(uint8_t, gs_gfx_texture_info, (gs_gfx_texture t, gs_gfx_texture_desc *out)) \
     X(void, gs_gfx_release_texture, (gs_gfx_texture t)) \
+    X(uint8_t, gs_gfx_copy_texture, (gs_gfx_texture src, const gs_gfx_region *from, gs_gfx_texture dst, const gs_gfx_region *to)) \
     X(uint8_t, gs_gfx_format_supported, (int32_t format, int32_t usage)) \
     X(gs_gfx_sampler, gs_gfx_create_sampler, (const gs_gfx_sampler_desc *desc)) \
     X(void, gs_gfx_release_sampler, (gs_gfx_sampler s)) \

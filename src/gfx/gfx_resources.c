@@ -910,6 +910,74 @@ void gs_gfx_release_readback(gs_gfx_readback h) {
     if (r) gfx_free_readback(h, r);
 }
 
+/* --- copies on the GPU ------------------------------------------------------- */
+
+uint8_t gs_gfx_copy_buffer(gs_gfx_buffer src, int64_t src_offset, gs_gfx_buffer dst,
+                           int64_t dst_offset, int64_t size) {
+    if (!gfx_need_device("copy_buffer")) return 0;
+    gfx_buffer_slot *s = gfx_buffer_slot_of(src), *d = gfx_buffer_slot_of(dst);
+    if (!s || !d) return 0;
+    /* Direct3D 12 can't have one buffer be both a copy's source and its
+       destination at once. */
+    if (src.id == dst.id) return gfx_misuse("copy_buffer within one buffer: copy through another");
+    /* Metal on macOS copies buffers in whole 4-byte words only. */
+    if (size < 0 || src_offset < 0 || dst_offset < 0 || (size | src_offset | dst_offset) % 4 ||
+        src_offset + size > (int64_t)s->size || dst_offset + size > (int64_t)d->size)
+        return gfx_misuse("copy_buffer: %lld bytes from %lld of a buffer of %u to %lld of one of %u "
+                          "(sizes and offsets multiples of 4)", (long long)size,
+                          (long long)src_offset, s->size, (long long)dst_offset, d->size);
+    if (!size) return 1;
+    SDL_GPUCommandBuffer *cb = gfx_copy_cmd(false, "copy_buffer");
+    if (!cb) return 0;
+    SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUBufferLocation from = { s->buf, (Uint32)src_offset };
+    SDL_GPUBufferLocation to = { d->buf, (Uint32)dst_offset };
+    SDL_CopyGPUBufferToBuffer(cp, &from, &to, (Uint32)size, false);
+    SDL_EndGPUCopyPass(cp);
+    return 1;
+}
+
+uint8_t gs_gfx_copy_texture(gs_gfx_texture src, const gs_gfx_region *from, gs_gfx_texture dst,
+                            const gs_gfx_region *to) {
+    if (!gfx_need_device("copy_texture")) return 0;
+    gfx_texture_slot *s = gfx_texture_slot_of(src), *d = gfx_texture_slot_of(dst);
+    if (!s || !d) return 0;
+    if (s->format != d->format)
+        return gfx_misuse("copy_texture: between textures of formats %d and %d; they must be one",
+                          s->desc.format, d->desc.format);
+    if (s->desc.samples > 1 || d->desc.samples > 1)
+        return gfx_misuse("copy_texture: a multisampled texture; copy the texture it resolves to");
+    SDL_GPUTextureRegion sr, dr;
+    if (!gfx_region(s, from, &sr, "copy_texture")) return 0;
+    gs_gfx_region at = *to;
+    if ((at.w || at.h || at.d) && ((uint32_t)at.w != sr.w || (uint32_t)(at.h ? at.h : 1) != sr.h ||
+                                   (uint32_t)(at.d ? at.d : 1) != sr.d))
+        return gfx_misuse("copy_texture: the destination region is %d x %d x %d, the source's %u x "
+                          "%u x %u; give it the source's size or 0", at.w, at.h, at.d, sr.w, sr.h,
+                          sr.d);
+    at.w = (int32_t)sr.w;
+    at.h = (int32_t)sr.h;
+    at.d = (int32_t)sr.d;
+    if (!gfx_region(d, &at, &dr, "copy_texture")) return 0;
+    /* Direct3D 12 copies a depth texture a whole mip at a time, and a
+       compressed one is copied in whole blocks, which a whole mip always is. */
+    if ((gfx_is_depth(s->format) || gfx_is_compressed(s->desc.format)) &&
+        (from->w || dr.x || dr.y || dr.z || (int32_t)dr.w != gfx_mip_size(d->desc.width, at.mip) ||
+         (int32_t)dr.h != gfx_mip_size(d->desc.height, at.mip)))
+        return gfx_misuse("copy_texture: a depth or compressed texture is copied a whole mip at a "
+                          "time, onto a whole mip of the same size");
+    if (src.id == dst.id && sr.mip_level == dr.mip_level && sr.layer == dr.layer)
+        return gfx_misuse("copy_texture within one mip of one layer of a texture");
+    SDL_GPUCommandBuffer *cb = gfx_copy_cmd(false, "copy_texture");
+    if (!cb) return 0;
+    SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUTextureLocation a = { s->tex, sr.mip_level, sr.layer, sr.x, sr.y, sr.z };
+    SDL_GPUTextureLocation b = { d->tex, dr.mip_level, dr.layer, dr.x, dr.y, dr.z };
+    SDL_CopyGPUTextureToTexture(cp, &a, &b, sr.w, sr.h, sr.d, false);
+    SDL_EndGPUCopyPass(cp);
+    return 1;
+}
+
 /* --- samplers -------------------------------------------------------------- */
 
 gs_gfx_sampler gs_gfx_create_sampler(const gs_gfx_sampler_desc *desc) {

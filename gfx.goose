@@ -621,6 +621,11 @@ fn update_buffer(b: Buffer, data: const u8[:]) -> bool { update_buffer(b, 0, dat
 extern fn read_buffer_into(b: Buffer, offset: i64, out: u8[:]) -> bool = "gs_gfx_read_buffer";
 extern fn buffer_size(b: Buffer) -> i64 = "gs_gfx_buffer_size";
 extern fn release(b: Buffer) = "gs_gfx_release_buffer";
+// Copies `size` bytes of `src` from `src_offset` into `dst` at
+// `dst_offset`, on the GPU, between passes, in order with the work around
+// it; sizes and offsets multiples of 4. Not within one buffer.
+extern fn copy_buffer(src: Buffer, src_offset: i64, dst: Buffer, dst_offset: i64,
+                      size: i64) -> bool = "gs_gfx_copy_buffer";
 
 // Reads back `out.len` bytes from `offset`, once the GPU has done
 // everything submitted before. Not inside a pass.
@@ -760,6 +765,20 @@ fn texture_info(t: Texture) -> TextureDesc {
     d
 }
 extern fn release(t: Texture) = "gs_gfx_release_texture";
+// Copies the part of `src` that `from` names (w 0: the whole mip) into `dst`
+// at the mip, layer and x, y, z that `to` names, its size 0 or from's, on
+// the GPU, between passes. The two have one format, neither multisampled,
+// and a depth or compressed texture goes a whole mip at a time. Within one
+// texture, between different mips or layers only.
+extern fn copy_texture_region(src: Texture, from: const Region&, dst: Texture,
+                              to: const Region&) -> bool = "gs_gfx_copy_texture";
+fn copy_texture(src: Texture, from: Region, dst: Texture, to: Region) -> bool {
+    copy_texture_region(src, from, dst, to)
+}
+// The whole of mip 0 of layer 0.
+fn copy_texture(src: Texture, dst: Texture) -> bool {
+    copy_texture(src, Region {}, dst, Region {})
+}
 
 // The bytes one texel of `format` takes.
 fn texel_size(format: i32) -> i64 {

@@ -256,7 +256,12 @@ fields in the same order, and the same constant values.
   a command buffer of their own; any other upload, readback or mip generation
   is recorded in the frame's command buffer, and so happens between passes. A
   rewrite of a whole buffer lets SDL cycle it rather than wait for a draw still
-  using it. Readback submits and waits.
+  using it. Readback submits and waits. `copy_buffer` and `copy_texture`
+  copy between GPU resources in the same order, without cycling, since they
+  may leave part of the destination as it was. Direct3D 12 can't make one
+  buffer, or one mip of one layer, both a copy's source and its destination,
+  so copying within one is a misuse; Metal on macOS copies buffers in
+  4-byte words; and Direct3D 12 copies depth a whole mip at a time.
 * **A read back can be collected later.** `read_buffer_later` and
   `read_texture_later` record the copy into a download buffer as
   `read_buffer` does, but return a `Readback` instead of waiting. The read
