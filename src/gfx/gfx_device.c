@@ -390,6 +390,52 @@ static void gfx_seed_mouse(void) {
     gfx.mouse_y = gfx_to_pixels(gy - (float)wy, gfx.window_ph, gfx.window_h);
 }
 
+/* The window's native handle into gfx.native, with on Linux its display
+   and kind. For WINDOW_ONLY (window_only), the handle another renderer draws
+   into, and failing the open where there is none: on Apple's systems the
+   CAMetalLayer of a Metal view made for it. For a window gfx draws into, the
+   window itself, or NULL where the platform or video driver gives none: on
+   Apple's systems the NSWindow or UIWindow, as SDL's Metal device makes the
+   window's layer itself. */
+static bool gfx_record_native(bool window_only) {
+    SDL_PropertiesID props = SDL_GetWindowProperties(gfx.window);
+#ifdef SDL_PLATFORM_APPLE
+    if (window_only) {
+        gfx.metal_view = SDL_Metal_CreateView(gfx.window);
+        gfx.native = gfx.metal_view ? SDL_Metal_GetLayer(gfx.metal_view) : NULL;
+    } else {
+#ifdef SDL_PLATFORM_MACOS
+        gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);
+#else
+        gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
+#endif
+    }
+#elif defined(SDL_PLATFORM_WINDOWS)
+    gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+#elif defined(SDL_PLATFORM_ANDROID)
+    gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+#elif defined(SDL_PLATFORM_LINUX)
+    const char *driver = SDL_GetCurrentVideoDriver();
+    if (SDL_strcmp(driver, "wayland") == 0) {
+        gfx.native_kind = GS_GFX_NATIVE_WAYLAND;
+        gfx.native_display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
+        gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
+    } else if (SDL_strcmp(driver, "x11") == 0) {
+        gfx.native_kind = GS_GFX_NATIVE_X11;
+        gfx.native_display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
+        gfx.native = (void *)(uintptr_t)SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    } else if (window_only) {
+        return gfx_fail("WINDOW_ONLY: SDL's %s video driver gives no native window", driver);
+    }
+    if (!gfx.native_display) gfx.native = NULL;
+#else
+    (void)props;
+    if (window_only) return gfx_fail("WINDOW_ONLY: no native window on this platform");
+#endif
+    if (window_only && !gfx.native) return gfx_sdl_fail("getting the window's native handle");
+    return true;
+}
+
 /* WINDOW_ONLY's open: the window and its native handle, and no device. */
 static bool gfx_start_window_only(bool windowed, gs_gfx_bytes title, int64_t width,
                                   int64_t height, int64_t flags) {
@@ -412,39 +458,7 @@ static bool gfx_start_window_only(bool windowed, gs_gfx_bytes title, int64_t wid
             gs_gfx_close();
             return false;
         }
-#ifdef SDL_PLATFORM_APPLE
-        gfx.metal_view = SDL_Metal_CreateView(gfx.window);
-        gfx.native = gfx.metal_view ? SDL_Metal_GetLayer(gfx.metal_view) : NULL;
-#elif defined(SDL_PLATFORM_WINDOWS)
-        gfx.native = SDL_GetPointerProperty(SDL_GetWindowProperties(gfx.window),
-                                            SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-#elif defined(SDL_PLATFORM_ANDROID)
-        gfx.native = SDL_GetPointerProperty(SDL_GetWindowProperties(gfx.window),
-                                            SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
-#elif defined(SDL_PLATFORM_LINUX)
-        SDL_PropertiesID props = SDL_GetWindowProperties(gfx.window);
-        const char *driver = SDL_GetCurrentVideoDriver();
-        if (SDL_strcmp(driver, "wayland") == 0) {
-            gfx.native_kind = GS_GFX_NATIVE_WAYLAND;
-            gfx.native_display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
-            gfx.native = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
-        } else if (SDL_strcmp(driver, "x11") == 0) {
-            gfx.native_kind = GS_GFX_NATIVE_X11;
-            gfx.native_display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
-            gfx.native = (void *)(uintptr_t)SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
-        } else {
-            gfx_fail("WINDOW_ONLY: SDL's %s video driver gives no native window", driver);
-            gs_gfx_close();
-            return false;
-        }
-        if (!gfx.native_display) gfx.native = NULL;
-#else
-        gfx_fail("WINDOW_ONLY: no native window on this platform");
-        gs_gfx_close();
-        return false;
-#endif
-        if (!gfx.native) {
-            gfx_sdl_fail("getting the window's native handle");
+        if (!gfx_record_native(true)) {
             gs_gfx_close();
             return false;
         }
@@ -608,6 +622,7 @@ static bool gfx_start(bool windowed, gs_gfx_bytes title, int64_t width, int64_t 
                 }
             }
         }
+        gfx_record_native(false);
         SDL_GetWindowSizeInPixels(gfx.window, &pw, &ph);
         gfx_update_input_scale();
         gfx_seed_mouse();

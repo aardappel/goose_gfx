@@ -104,6 +104,7 @@ static void wait_checks(void) {
     gs_gfx_bytes title = { (uint8_t *)"Goose wait regression", 21 };
     check(gs_gfx_open(title, 64, 48, GS_GFX_WINDOW_HIDDEN | GS_GFX_WAIT_WHEN_IDLE),
           "open WAIT_WHEN_IDLE");
+    check(gs_gfx_native_window() != 0, "a window gfx draws into gives its native handle");
     gs_gfx_frame();
     check(idles(), "a frame that drew nothing waits");
     check(gs_gfx_delta_time() < 0.5, "delta_time() leaves out the wait");

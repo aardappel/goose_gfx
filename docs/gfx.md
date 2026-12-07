@@ -183,7 +183,11 @@ fields in the same order, and the same constant values.
   the renderer remakes its surface then; on Linux the `wl_surface` or X11
   window, with `native_display()` its `wl_display` or `Display*` and
   `native_kind()` `NATIVE_WAYLAND` or `NATIVE_X11`; 0 headless. Another
-  video driver or platform fails the `open`. `screen_size()` follows the
+  video driver or platform fails the `open`. A window gfx draws into has a
+  `native_window()` too, for the platform's own calls (placing the window
+  behind others, say): the same handles, except the `NSWindow` or
+  `UIWindow` on Apple's systems, and 0 on Linux under another video
+  driver. `screen_size()` follows the
   window's size in pixels. With `WAIT_WHEN_IDLE` the renderer reports each
   frame with `presented(shown)`, and a frame that showed nothing makes the
   next `frame()` wait; `needs_present()` is true for a few frames after the
