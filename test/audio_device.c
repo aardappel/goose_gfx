@@ -16,6 +16,135 @@
     } \
 } while (0)
 
+static bool error_has(const char *part) {
+    char error[1024] = { 0 };
+    gs_audio_error((gs_audio_bytes){ (uint8_t *)error, sizeof error - 1 });
+    return strstr(error, part) != NULL;
+}
+
+static void put_u16(uint8_t *p, unsigned v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+static void put_u32(uint8_t *p, unsigned v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void write_f32_wav(const char *path, const float *samples, int frames, int rate,
+                          int channels) {
+    size_t data_bytes = (size_t)frames * (size_t)channels * sizeof(float);
+    size_t total = 44 + data_bytes;
+    uint8_t *bytes = (uint8_t *)malloc(total);
+    CHECK(bytes);
+    memset(bytes, 0, total);
+    memcpy(bytes, "RIFF", 4);
+    put_u32(bytes + 4, (unsigned)(36 + data_bytes));
+    memcpy(bytes + 8, "WAVE", 4);
+    memcpy(bytes + 12, "fmt ", 4);
+    put_u32(bytes + 16, 16);
+    put_u16(bytes + 20, 3);
+    put_u16(bytes + 22, (unsigned)channels);
+    put_u32(bytes + 24, (unsigned)rate);
+    put_u32(bytes + 28, (unsigned)(rate * channels * 4));
+    put_u16(bytes + 32, (unsigned)(channels * 4));
+    put_u16(bytes + 34, 32);
+    memcpy(bytes + 36, "data", 4);
+    put_u32(bytes + 40, (unsigned)data_bytes);
+    memcpy(bytes + 44, samples, data_bytes);
+    CHECK(SDL_SaveFile(path, bytes, total));
+    free(bytes);
+}
+
+static gs_audio_sound load_path(const char *path) {
+    return gs_audio_load((gs_audio_bytes){ (uint8_t *)path, (int64_t)strlen(path) });
+}
+
+static void test_files(void) {
+    const char *tone_path = "goose_audio_tone.wav";
+    const char *hot_path = "goose_audio_hot.wav";
+    const char *stereo_path = "goose_audio_stereo.wav";
+    const char *garbage_path = "goose_audio_garbage.bin";
+    const char *missing = "goose_audio_missing.wav";
+
+    CHECK(!load_path(missing).id);
+    CHECK(error_has("audio is not open"));
+    CHECK(gs_audio_open(48000, 1));
+    CHECK(!gs_audio_load((gs_audio_bytes){ (uint8_t *)"", 0 }).id);
+    CHECK(error_has("audio file path is empty"));
+    CHECK(!load_path(missing).id);
+    CHECK(error_has("could not read audio file"));
+
+    CHECK(SDL_SaveFile(garbage_path, "not audio", 9));
+    CHECK(!load_path(garbage_path).id);
+    CHECK(error_has("unsupported or corrupt audio file"));
+
+    float tone[4] = { 0.0f, 0.5f, 1.0f, -1.0f };
+    write_f32_wav(tone_path, tone, 4, 48000, 1);
+    gs_audio_sound sound = load_path(tone_path);
+    CHECK(sound.id);
+    CHECK(gs_audio_duration(sound) == 4.0 / 48000.0);
+    gs_audio_voice once = gs_audio_play(sound, 1, 0, 1, 0);
+    float out[8];
+    CHECK(gs_audio_render((gs_audio_f32_slice){ out, 8 }));
+    CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0.5f && out[3] == 0.5f);
+    CHECK(out[4] == 1 && out[5] == 1 && out[6] == -1 && out[7] == -1);
+    CHECK(!gs_audio_playing(once));
+
+    float hot[2] = { 1.5f, -1.5f };
+    write_f32_wav(hot_path, hot, 2, 48000, 1);
+    gs_audio_sound clamped = load_path(hot_path);
+    CHECK(clamped.id);
+    CHECK(gs_audio_play(clamped, 1, 0, 1, 0).id);
+    float clipped[4];
+    CHECK(gs_audio_render((gs_audio_f32_slice){ clipped, 4 }));
+    CHECK(clipped[0] == 1 && clipped[1] == 1 && clipped[2] == -1 && clipped[3] == -1);
+
+    float stereo[2] = { 0.25f, -0.5f };
+    write_f32_wav(stereo_path, stereo, 1, 48000, 2);
+    gs_audio_sound side = load_path(stereo_path);
+    CHECK(side.id);
+    CHECK(gs_audio_duration(side) == 1.0 / 48000.0);
+    CHECK(gs_audio_play(side, 1, 0, 1, 0).id);
+    float pair[2];
+    CHECK(gs_audio_render((gs_audio_f32_slice){ pair, 2 }));
+    CHECK(pair[0] == 0.25f && pair[1] == -0.5f);
+
+    gs_audio_voice voice = gs_audio_play(sound, 1, 0, 1, 1);
+    float block[4];
+    CHECK(gs_audio_render((gs_audio_f32_slice){ block, 4 }));
+    double pos = gs_audio_voice_position(voice);
+    CHECK(fabs(pos - 2.0 / 48000.0) < 1e-12);
+    gs_audio_pause(voice);
+    CHECK(!gs_audio_playing(voice));
+    CHECK(gs_audio_render((gs_audio_f32_slice){ block, 4 }));
+    CHECK(block[0] == 0 && block[1] == 0 && block[2] == 0 && block[3] == 0);
+    CHECK(gs_audio_voice_position(voice) == pos);
+    CHECK(gs_audio_seek(voice, 0));
+    CHECK(gs_audio_voice_position(voice) == 0);
+    gs_audio_resume(voice);
+    CHECK(gs_audio_playing(voice));
+    CHECK(gs_audio_set_volume(voice, 0.5f));
+    CHECK(!gs_audio_set_volume(voice, 1.5f));
+    CHECK(gs_audio_set_pan(voice, -1));
+    CHECK(!gs_audio_set_pan(voice, 2));
+    CHECK(gs_audio_set_pitch(voice, 2));
+    CHECK(!gs_audio_set_pitch(voice, 0));
+    CHECK(gs_audio_set_looping(voice, 0));
+    gs_audio_stop(voice);
+    CHECK(!gs_audio_set_looping(voice, 1));
+    CHECK(gs_audio_duration((gs_audio_sound){ 0 }) == 0);
+
+    gs_audio_close();
+    remove(tone_path);
+    remove(hot_path);
+    remove(stereo_path);
+    remove(garbage_path);
+    puts("file load: wav, errors, pause, setters passed");
+}
+
 int main(void) {
     // Packed Goose fields need not align their f32 slices.
     CHECK(gs_audio_open(48000, 1));
@@ -83,5 +212,6 @@ int main(void) {
     gs_audio_close();
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     puts("dummy device: callback, errors, resource churn, close/reopen passed");
+    test_files();
     return 0;
 }

@@ -114,8 +114,25 @@ add_library(goose_gfx STATIC
 target_link_libraries(goose_gfx PUBLIC SDL3::SDL3-static)
 
 # --- the audio layer: the PCM mixer, no window ---------------------------------
-add_library(goose_audio STATIC src/audio/audio.c src/audio/audio_api.h)
-target_link_libraries(goose_audio PUBLIC SDL3::SDL3-static)
+# miniaudio is third-party and one translation unit. Warnings are not ours
+# to act on; MSVC needs /bigobj for a file of this size.
+add_library(goose_miniaudio OBJECT third_party/miniaudio/miniaudio.c)
+target_include_directories(goose_miniaudio PRIVATE third_party/miniaudio)
+set_target_properties(goose_miniaudio PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+                      LINKER_LANGUAGE C INTERPROCEDURAL_OPTIMIZATION OFF)
+if(MSVC)
+    target_compile_options(goose_miniaudio PRIVATE /W0 /utf-8 /bigobj)
+else()
+    target_compile_options(goose_miniaudio PRIVATE -w)
+endif()
+
+add_library(goose_audio STATIC
+    src/audio/audio.c
+    src/audio/audio_decode.c
+    src/audio/audio_api.h
+    src/audio/audio_decode.h)
+target_include_directories(goose_audio PRIVATE third_party/miniaudio)
+target_link_libraries(goose_audio PUBLIC SDL3::SDL3-static PRIVATE goose_miniaudio)
 
 # --- the ui layer: Nuklear, one header, compiled once in ui_nuklear.c ----------
 set(ui_layer_sources

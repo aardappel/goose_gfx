@@ -44,6 +44,11 @@ fn create_sound(samples: const f32[:], sample_rate: i64 = 48000,
     create_sound_raw(samples, sample_rate, channels)
 }
 
+// Decodes a WAV, MP3, OGG Vorbis or FLAC file into the same owned PCM as
+// create_sound. The whole file is decoded on the caller thread. Samples a
+// decoder leaves outside [-1, 1] are clamped. Zero on failure; see error().
+extern fn load(path: const u8[:]) -> Sound = "gs_audio_load";
+
 // Stops every voice using the sound, then frees its samples. Zero is harmless;
 // a stale nonzero handle returns false with an error.
 extern fn release_sound(sound: Sound) -> bool = "gs_audio_release_sound";
@@ -61,14 +66,25 @@ fn play(sound: Sound, volume: f32 = 1.0, pan: f32 = 0.0,
 }
 
 // Completed/stopped/stale/zero voices are not playing; stop is a no-op.
-// Device buffers can still contain a little already mixed sound after stop.
+// A paused voice is not playing either, but it keeps its slot until stop,
+// release or close. Device buffers can still contain a little already mixed
+// sound after stop or pause.
 extern fn playing(voice: Voice) -> bool = "gs_audio_playing";
+fn is_playing(voice: Voice) -> bool { playing(voice) }
+extern fn pause(voice: Voice) = "gs_audio_pause";
+extern fn resume(voice: Voice) = "gs_audio_resume";
 extern fn stop(voice: Voice) = "gs_audio_stop";
 extern fn stop_all() = "gs_audio_stop_all";
 
 // Update without restarting. A completed voice returns false with an error.
+// A paused voice can still be changed. The single-field setters use the same
+// ranges as set_voice.
 extern fn set_voice(voice: Voice, volume: f32,
                     pan: f32, pitch: f32) -> bool = "gs_audio_set_voice";
+extern fn set_volume(voice: Voice, volume: f32) -> bool = "gs_audio_set_volume";
+extern fn set_pan(voice: Voice, pan: f32) -> bool = "gs_audio_set_pan";
+extern fn set_pitch(voice: Voice, pitch: f32) -> bool = "gs_audio_set_pitch";
+extern fn set_looping(voice: Voice, looping: bool) -> bool = "gs_audio_set_looping";
 
 // Offline only: fill an even-length slice with stereo f32 output, advancing
 // by len(out)/2 frames. Empty is valid. Samples are clipped to [-1, 1].
@@ -78,6 +94,13 @@ extern fn render(out: f32[:]) -> bool = "gs_audio_render";
 // Where the listener is in a playing voice's sound, in seconds: the mixer's
 // place less what is mixed but still buffered on its way to the speakers,
 // smoothed between the device's callbacks. -1 when the voice is not
-// playing. seek moves a playing voice to that many seconds into its sound.
+// playing. A paused voice reports its frozen playhead instead, and -1 only
+// when the voice has no slot. seek moves a live voice, paused or not, to
+// that many seconds into its sound.
 extern fn voice_position(voice: Voice) -> f64 = "gs_audio_voice_position";
+fn get_position(voice: Voice) -> f64 { voice_position(voice) }
 extern fn seek(voice: Voice, seconds: f64) -> bool = "gs_audio_seek";
+
+// Length of the sound in seconds, independent of any voice's pitch.
+// Zero when the sound is null, released, or was never created.
+extern fn get_duration(sound: Sound) -> f64 = "gs_audio_duration";
