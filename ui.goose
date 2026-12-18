@@ -1950,6 +1950,14 @@ fn gfx_key(i: i64) -> i64 {
     renderer.keys[i]
 }
 
+// Sends a shortcut key only when pressed, or when releasing a key that is down.
+// Without this, calling input_key(..., false) on both key-down and key-up of a
+// plain letter in one frame increments Nuklear's clicked count to 2 and fires
+// the shortcut.
+fn input_shortcut(c: Context, key: i64, down: bool) {
+    if down || input_is_key_down(c, key) { input_key(c, key, down); }
+}
+
 // Nuklear's keys for a gfx key event: editing keys by name, shortcuts by
 // the character they type, with Ctrl (or the Command key).
 fn input_gfx_key(c: Context, e: gfx::Event) {
@@ -1974,19 +1982,22 @@ fn input_gfx_key(c: Context, e: gfx::Event) {
     else if sc == gfx_key(14) { input_key(c, KEY_DOWN, e.down); }
     else if sc == gfx_key(15) { input_key(c, KEY_TEXT_RESET_MODE, e.down); }
     else if sc == gfx::scancode("Left") {
-        input_key(c, if cmd { KEY_TEXT_WORD_LEFT } else { KEY_LEFT }, e.down);
+        input_shortcut(c, KEY_TEXT_WORD_LEFT, e.down && cmd);
+        input_shortcut(c, KEY_LEFT, e.down && !cmd);
     } else if sc == gfx::scancode("Right") {
-        input_key(c, if cmd { KEY_TEXT_WORD_RIGHT } else { KEY_RIGHT }, e.down);
-    } else if e.keycode == 'a' { input_key(c, KEY_TEXT_SELECT_ALL, e.down && cmd); }
+        input_shortcut(c, KEY_TEXT_WORD_RIGHT, e.down && cmd);
+        input_shortcut(c, KEY_RIGHT, e.down && !cmd);
+    } else if e.keycode == 'a' { input_shortcut(c, KEY_TEXT_SELECT_ALL, e.down && cmd); }
     else if e.keycode == 'z' {
-        input_key(c, if shift { KEY_TEXT_REDO } else { KEY_TEXT_UNDO }, e.down && cmd);
-    } else if e.keycode == 'y' { input_key(c, KEY_TEXT_REDO, e.down && cmd); }
-    else if e.keycode == 'c' { input_key(c, KEY_COPY, e.down && cmd); }
-    else if e.keycode == 'x' { input_key(c, KEY_CUT, e.down && cmd); }
+        input_shortcut(c, KEY_TEXT_REDO, e.down && cmd && shift);
+        input_shortcut(c, KEY_TEXT_UNDO, e.down && cmd && !shift);
+    } else if e.keycode == 'y' { input_shortcut(c, KEY_TEXT_REDO, e.down && cmd); }
+    else if e.keycode == 'c' { input_shortcut(c, KEY_COPY, e.down && cmd); }
+    else if e.keycode == 'x' { input_shortcut(c, KEY_CUT, e.down && cmd); }
     else if e.keycode == 'v' {
         // What is pasted is the system clipboard's when the keys go down.
         if e.down && cmd { set_clipboard(c, gfx::clipboard()); }
-        input_key(c, KEY_PASTE, e.down && cmd);
+        input_shortcut(c, KEY_PASTE, e.down && cmd);
     } else {
         // Nuklear has no use for the other keys: their text comes as text.
     }
