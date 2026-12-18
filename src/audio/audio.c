@@ -2,6 +2,7 @@
    SDL's stream lock protects all shared state. PCM copying happens outside
    that lock so loading a sound does not block playback for its duration. */
 #include "audio_api.h"
+#include "audio_decode.h"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +25,7 @@ typedef struct {
     double position;
     float volume, pan, pitch;
     bool loop;
+    bool paused;
 } audio_voice;
 
 static struct {
@@ -90,7 +92,7 @@ static void audio_mix(float *out, int64_t frames) {
     memset(out, 0, (size_t)frames * 2 * sizeof(float));
     for (int v = 0; v < AUDIO_VOICES; ++v) {
         audio_voice *voice = &audio.voices[v];
-        if (!voice->id) continue;
+        if (!voice->id || voice->paused) continue;
         audio_sound *sound = voice->sound;
         double step = (double)sound->rate / audio.rate * voice->pitch;
         float left = voice->volume * (voice->pan > 0 ? 1 - voice->pan : 1);
@@ -279,7 +281,7 @@ gs_audio_voice gs_audio_play(gs_audio_sound sound, float volume, float pan,
         else {
             result.id = audio_id();
             if (result.id)
-                *slot = (audio_voice){ result.id, source, 0, volume, pan, pitch, loop != 0 };
+                *slot = (audio_voice){ result.id, source, 0, volume, pan, pitch, loop != 0, false };
         }
     }
     audio_unlock();
@@ -288,9 +290,24 @@ gs_audio_voice gs_audio_play(gs_audio_sound sound, float volume, float pan,
 
 uint8_t gs_audio_playing(gs_audio_voice voice) {
     audio_lock();
-    bool playing = audio_find_voice(voice) != NULL;
+    audio_voice *slot = audio_find_voice(voice);
+    bool playing = slot && !slot->paused;
     audio_unlock();
     return playing;
+}
+
+void gs_audio_pause(gs_audio_voice voice) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    if (slot) slot->paused = true;
+    audio_unlock();
+}
+
+void gs_audio_resume(gs_audio_voice voice) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    if (slot) slot->paused = false;
+    audio_unlock();
 }
 
 void gs_audio_stop(gs_audio_voice voice) {
@@ -324,16 +341,19 @@ uint8_t gs_audio_set_voice(gs_audio_voice voice, float volume, float pan, float 
 /* Where the listener is in the voice's sound, in seconds: the mixer's place
    less what is mixed but not yet heard (queued in the stream, and the
    device's buffer), plus the time since the last callback, at most what it
-   mixed. -1 for a voice that is not playing. */
+   mixed. -1 when the voice has no slot. A paused voice reports its frozen
+   playhead, with no device-buffer compensation. */
 double gs_audio_voice_position(gs_audio_voice voice) {
     audio_lock();
     audio_voice *slot = audio_find_voice(voice);
     double seconds = -1;
     if (slot) {
         audio_sound *sound = slot->sound;
-        double step = (double)sound->rate / audio.rate * slot->pitch;
         double frames = slot->position;
-        if (audio.stream) {
+        /* A paused voice is not in the mix, so the device buffer is not
+           ahead of its playhead. Report the frozen source position. */
+        if (audio.stream && !slot->paused) {
+            double step = (double)sound->rate / audio.rate * slot->pitch;
             double ahead = SDL_GetAudioStreamQueued(audio.stream) / 8.0 + audio.device_frames;
             double since = (double)(SDL_GetTicksNS() - audio.mix_ticks) * 1e-9 * audio.rate;
             if (since > (double)audio.mix_frames) since = (double)audio.mix_frames;
@@ -364,6 +384,151 @@ uint8_t gs_audio_seek(gs_audio_voice voice, double seconds) {
     }
     audio_unlock();
     return ok;
+}
+
+static bool audio_volume(float volume) {
+    if (!(volume >= 0 && volume <= 1)) {
+        audio_fail("volume must be finite and in 0..1");
+        return false;
+    }
+    return true;
+}
+static bool audio_pan(float pan) {
+    if (!(pan >= -1 && pan <= 1)) {
+        audio_fail("pan must be finite and in -1..1");
+        return false;
+    }
+    return true;
+}
+static bool audio_pitch(float pitch) {
+    if (!(pitch >= 0.125f && pitch <= 8)) {
+        audio_fail("pitch must be finite and in 0.125..8");
+        return false;
+    }
+    return true;
+}
+
+uint8_t gs_audio_set_volume(gs_audio_voice voice, float volume) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    bool ok = false;
+    if (!slot) audio_fail("voice is no longer playing");
+    else if (audio_volume(volume)) {
+        slot->volume = volume;
+        ok = true;
+    }
+    audio_unlock();
+    return ok;
+}
+
+uint8_t gs_audio_set_pan(gs_audio_voice voice, float pan) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    bool ok = false;
+    if (!slot) audio_fail("voice is no longer playing");
+    else if (audio_pan(pan)) {
+        slot->pan = pan;
+        ok = true;
+    }
+    audio_unlock();
+    return ok;
+}
+
+uint8_t gs_audio_set_pitch(gs_audio_voice voice, float pitch) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    bool ok = false;
+    if (!slot) audio_fail("voice is no longer playing");
+    else if (audio_pitch(pitch)) {
+        slot->pitch = pitch;
+        ok = true;
+    }
+    audio_unlock();
+    return ok;
+}
+
+uint8_t gs_audio_set_looping(gs_audio_voice voice, uint8_t loop) {
+    audio_lock();
+    audio_voice *slot = audio_find_voice(voice);
+    bool ok = false;
+    if (!slot) audio_fail("voice is no longer playing");
+    else {
+        slot->loop = loop != 0;
+        ok = true;
+    }
+    audio_unlock();
+    return ok;
+}
+
+double gs_audio_duration(gs_audio_sound sound) {
+    audio_lock();
+    audio_sound *slot = audio_find_sound(sound);
+    double seconds = 0;
+    if (slot) seconds = (double)slot->frames / (double)slot->rate;
+    audio_unlock();
+    return seconds;
+}
+
+static gs_audio_sound audio_load_fail(const char *message) {
+    audio_lock();
+    audio_fail(message);
+    audio_unlock();
+    return (gs_audio_sound){ 0 };
+}
+
+/* Takes ownership of interleaved f32 PCM that is already finite, in [-1, 1],
+   nonempty and a whole number of frames. */
+static gs_audio_sound audio_take_pcm(float *samples, int64_t count, int rate, int channels) {
+    gs_audio_sound result = { 0 };
+    audio_lock();
+    if (!audio.open) audio_fail("audio is not open");
+    else {
+        audio_sound *slot = NULL;
+        for (int i = 0; i < AUDIO_SOUNDS; ++i)
+            if (!audio.sounds[i].id) { slot = &audio.sounds[i]; break; }
+        if (!slot) audio_fail("all 256 sound slots are in use");
+        else {
+            result.id = audio_id();
+            if (result.id)
+                *slot = (audio_sound){ result.id, samples, count / channels, rate, channels };
+        }
+    }
+    audio_unlock();
+    if (!result.id) free(samples);
+    return result;
+}
+
+gs_audio_sound gs_audio_load(gs_audio_bytes path) {
+    audio_lock();
+    bool open = audio.open;
+    if (!open) audio_fail("audio is not open");
+    audio_unlock();
+    if (!open) return (gs_audio_sound){ 0 };
+    if (!path.data || path.len <= 0) return audio_load_fail("audio file path is empty");
+    if (memchr(path.data, 0, (size_t)path.len))
+        return audio_load_fail("audio file path contains a null byte");
+
+    char *text = (char *)malloc((size_t)path.len + 1);
+    if (!text) return audio_load_fail("out of memory copying audio file path");
+    memcpy(text, path.data, (size_t)path.len);
+    text[path.len] = 0;
+    size_t file_size = 0;
+    void *file = SDL_LoadFile(text, &file_size);
+    free(text);
+    if (!file) {
+        const char *reason = SDL_GetError();
+        char message[1024];
+        snprintf(message, sizeof message, "could not read audio file: %s",
+                 reason && reason[0] ? reason : "unknown error");
+        return audio_load_fail(message);
+    }
+
+    audio_decoded decoded;
+    const char *error = audio_decode_memory(file, (int64_t)file_size, &decoded);
+    SDL_free(file);
+    if (error) return audio_load_fail(error);
+    return audio_take_pcm(decoded.samples, decoded.frames * decoded.channels,
+                          decoded.rate, decoded.channels);
 }
 
 uint8_t gs_audio_render(gs_audio_f32_slice out) {
