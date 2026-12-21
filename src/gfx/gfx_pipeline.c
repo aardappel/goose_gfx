@@ -321,6 +321,18 @@ static SDL_GPUColorTargetBlendState gfx_blend(int32_t mode) {
             b.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
             b.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
             break;
+        case GS_GFX_BLEND_MAX:
+        case GS_GFX_BLEND_MIN:
+            /* The larger, or the smaller, of what is drawn and what is there,
+               per component. The factors are not applied to a min or max, but
+               SDL_GPU checks that a blending target names valid ones. */
+            b.color_blend_op = b.alpha_blend_op =
+                mode == GS_GFX_BLEND_MAX ? SDL_GPU_BLENDOP_MAX : SDL_GPU_BLENDOP_MIN;
+            b.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            b.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            b.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            b.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            break;
         default:
             break;
     }
@@ -384,8 +396,9 @@ gs_gfx_pipeline gs_gfx_create_pipeline(gs_gfx_bytes vs, gs_gfx_bytes fs,
     gs_gfx_pipeline h = { 0 };
     if (!gfx_need_device("pipeline")) return h;
     const gs_gfx_pipeline_desc *d = desc;
-    if ((uint32_t)d->primitive > 4 || (uint32_t)d->cull > 2 || (uint32_t)d->blend > 4 ||
-        (uint32_t)d->depth_compare > 8 || d->instance_location > 15) {
+    if ((uint32_t)d->primitive > 4 || (uint32_t)d->cull > 2 ||
+        (uint32_t)d->blend > GS_GFX_BLEND_MIN || (uint32_t)d->depth_compare > 8 ||
+        d->instance_location > 15) {
         gfx_misuse("a PipelineDesc with a primitive, cull, blend or compare that is not one of "
                    "gfx's constants");
         return h;

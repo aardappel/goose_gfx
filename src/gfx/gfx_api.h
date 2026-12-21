@@ -326,6 +326,7 @@ GS_GFX_API(GS_GFX_PROTO)
     X(i32, RGBA8UI, 13) \
     X(i32, RGB10A2, 14) \
     X(i32, RG11B10F, 15) \
+    X(i32, RGBA16, 28) \
     X(i32, DEPTH16, 16) \
     X(i32, DEPTH24, 17) \
     X(i32, DEPTH32F, 18) \
@@ -367,6 +368,8 @@ GS_GFX_API(GS_GFX_PROTO)
     X(i32, BLEND_ADD, 2) \
     X(i32, BLEND_PREMULTIPLIED, 3) \
     X(i32, BLEND_MULTIPLY, 4) \
+    X(i32, BLEND_MAX, 5) \
+    X(i32, BLEND_MIN, 6) \
     /* Vertex attribute formats, for PipelineDesc.formats. */ \
     X(u8, VERTEX_FLOAT, 1) \
     X(u8, VERTEX_FLOAT2, 2) \

@@ -139,6 +139,7 @@ let R32UI: i32 = 12;
 let RGBA8UI: i32 = 13;
 let RGB10A2: i32 = 14;
 let RG11B10F: i32 = 15;
+let RGBA16: i32 = 28;            // 16 bits a component, 0 to 1: ask format_supported
 let DEPTH16: i32 = 16;
 let DEPTH24: i32 = 17;
 let DEPTH32F: i32 = 18;
@@ -184,6 +185,10 @@ let BLEND_ALPHA: i32 = 1;
 let BLEND_ADD: i32 = 2;
 let BLEND_PREMULTIPLIED: i32 = 3;
 let BLEND_MULTIPLY: i32 = 4;
+// The larger, or the smaller, of what is drawn and what is there, in each
+// of the four components: overlapping draws keep the strongest, or weakest.
+let BLEND_MAX: i32 = 5;
+let BLEND_MIN: i32 = 6;
 
 // Vertex attribute formats, for PipelineDesc.formats: what a vertex buffer
 // holds for a shader input when that is not the input's own type as 32-bit
@@ -786,7 +791,7 @@ fn copy_texture(src: Texture, dst: Texture) -> bool {
 fn texel_size(format: i32) -> i64 {
     if format == R8 { return 1; }
     if format == RG8 || format == R16F || format == DEPTH16 { return 2; }
-    if format == RGBA16F || format == RG32F { return 8; }
+    if format == RGBA16F || format == RG32F || format == RGBA16 { return 8; }
     if format == RGBA32F { return 16; }
     return 4;
 }
