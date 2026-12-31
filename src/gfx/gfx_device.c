@@ -338,6 +338,14 @@ float gs_gfx_display_scale(void) {
     return scale > 0 ? scale : 1;
 }
 
+float gs_gfx_refresh_rate(void) {
+    if (!gfx.window) return 0;
+    SDL_DisplayID id = SDL_GetDisplayForWindow(gfx.window);
+    if (!id) return 0;
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(id);
+    return (mode && mode->refresh_rate > 0) ? mode->refresh_rate : 0;
+}
+
 /* --- open and close -------------------------------------------------------- */
 
 uint8_t gs_gfx_available(void) { return 1; }

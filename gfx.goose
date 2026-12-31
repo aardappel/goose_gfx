@@ -449,6 +449,10 @@ extern fn pixel_density() -> f32 = "gs_gfx_pixel_density";
 // Both change as the window moves between displays; read them each frame to
 // follow it. 1 headless and with no window open.
 extern fn display_scale() -> f32 = "gs_gfx_display_scale";
+// The current refresh rate (Hz) of the display holding the window, as SDL
+// reports it; changes when the window moves between displays. 0 headless,
+// with no window open, or when the display reports none.
+extern fn refresh_rate() -> f32 = "gs_gfx_refresh_rate";
 
 extern fn time() -> f64 = "gs_gfx_time";               // seconds since open
 extern fn delta_time() -> f64 = "gs_gfx_delta_time";   // seconds the last frame took

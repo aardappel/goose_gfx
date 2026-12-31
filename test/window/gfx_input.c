@@ -166,8 +166,9 @@ int main(void) {
     /* The hidden window never has the desktop's focus, without which SDL drops
        a pad's input. */
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    check(gs_gfx_pixel_density() == 1 && gs_gfx_display_scale() == 1,
-          "scales are 1 before any window");
+    check(gs_gfx_pixel_density() == 1 && gs_gfx_display_scale() == 1 &&
+          gs_gfx_refresh_rate() == 0,
+          "scales are 1 and refresh rate is 0 before any window");
     gs_gfx_bytes title = { (uint8_t *)"Goose input regression", 22 };
     if (!gs_gfx_open(title, 64, 48, GS_GFX_WINDOW_HIDDEN)) {
         uint8_t why[1024] = { 0 };
